@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>IoT Farm Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #eef6f0;
+      margin: 0;
+      padding: 28px;
+    }
+
+    h1 {
+      text-align: center;
+      color: #1b5e20;
+      margin-bottom: 25px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 22px;
+    }
+
+    .card, .control, .chart-card {
+      background: white;
+      padding: 24px;
+      border-radius: 18px;
+      box-shadow: 0 8px 25px rgba(0,0,0,0.08);
+    }
+
+    .card h2 {
+      margin-top: 0;
+      color: #00796b;
+    }
+
+    .row {
+      font-size: 20px;
+      margin: 12px 0;
+    }
+
+    .row b {
+      font-size: 23px;
+    }
+
+    .control {
+      margin-top: 24px;
+      text-align: center;
+    }
+
+    button {
+      padding: 14px 28px;
+      margin: 10px;
+      border: none;
+      border-radius: 12px;
+      color: white;
+      font-size: 17px;
+      cursor: pointer;
+      background: #2e7d32;
+      min-width: 170px;
+    }
+
+    button.off {
+      background: #c62828;
+    }
+
+    button.auto {
+      background: #1565c0;
+    }
+
+    .status {
+      margin-top: 20px;
+      text-align: center;
+      font-size: 18px;
+    }
+
+    .muted {
+      color: #666;
+    }
+
+    .chart-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 22px;
+      margin-top: 24px;
+    }
+
+    .chart-card h2 {
+      text-align: center;
+      color: #1b5e20;
+      margin-top: 0;
+    }
+
+    canvas {
+      width: 100% !important;
+      height: 330px !important;
+    }
+
+    @media (max-width: 900px) {
+      .grid, .chart-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <h1>IoT Farm Dashboard</h1>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Node 1</h2>
+      <div id="node1">Đang chờ dữ liệu...</div>
+    </div>
+
+    <div class="card">
+      <h2>Node 2</h2>
+      <div id="node2">Đang chờ dữ liệu...</div>
+    </div>
+  </div>
+
+  <div class="control">
+    <h2>Điều khiển Node 3</h2>
+
+    <button id="fanBtn" onclick="toggleFan()">Quạt: --</button>
+    <button id="lightBtn" onclick="toggleLight()">Đèn: --</button>
+    <button class="auto" id="modeBtn" onclick="toggleMode()">Mode: --</button>
+  </div>
+
+  <div class="status">
+    <p>Quạt hiện tại: <b id="fanStatus">--</b></p>
+    <p>Đèn hiện tại: <b id="lightStatus">--</b></p>
+    <p>Chế độ: <b id="modeStatus">--</b></p>
+    <p>Thời gian phản hồi: <b id="time">--</b></p>
+  </div>
+
+  <div class="chart-grid">
+    <div class="chart-card">
+      <h2>Biểu đồ Node 1</h2>
+      <canvas id="node1Chart"></canvas>
+    </div>
+
+    <div class="chart-card">
+      <h2>Biểu đồ Node 2</h2>
+      <canvas id="node2Chart"></canvas>
+    </div>
+  </div>
+
+  <script>
+    let currentFan = 0;
+    let currentLight = 0;
+    let currentMode = "auto";
+
+    const maxChartPoints = 20;
+    let lastSerial1 = null;
+    let lastSerial2 = null;
+
+    const chartBaseOptions = {
+      responsive: true,
+      animation: false,
+      interaction: {
+        mode: "index",
+        intersect: false
+      },
+      plugins: {
+        legend: {
+          position: "bottom"
+        }
+      },
+      scales: {
+        y: {
+          title: {
+            display: true,
+            text: "Giá trị"
+          }
+        }
+      }
+    };
+
+    const node1Chart = new Chart(document.getElementById("node1Chart"), {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          { label: "Nhiệt độ (°C)", data: [], borderWidth: 2, tension: 0.3 },
+          { label: "Độ ẩm KK (%)", data: [], borderWidth: 2, tension: 0.3 },
+          { label: "Độ ẩm đất (%)", data: [], borderWidth: 2, tension: 0.3 },
+          { label: "Mưa (%)", data: [], borderWidth: 2, tension: 0.3 },
+          { label: "Ánh sáng /10", data: [], borderWidth: 2, tension: 0.3 }
+        ]
+      },
+      options: chartBaseOptions
+    });
+
+    const node2Chart = new Chart(document.getElementById("node2Chart"), {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          { label: "Nhiệt độ (°C)", data: [], borderWidth: 2, tension: 0.3 },
+          { label: "Độ ẩm KK (%)", data: [], borderWidth: 2, tension: 0.3 },
+          { label: "Độ ẩm đất (%)", data: [], borderWidth: 2, tension: 0.3 },
+          { label: "Mưa (%)", data: [], borderWidth: 2, tension: 0.3 },
+          { label: "Ánh sáng /10", data: [], borderWidth: 2, tension: 0.3 }
+        ]
+      },
+      options: chartBaseOptions
+    });
+
+    function getSerial(data) {
+      if (!data) return null;
+      return data.msg_serial ?? data.serial ?? null;
+    }
+
+    function pushChartData(chart, label, data) {
+      chart.data.labels.push(label);
+
+      chart.data.datasets[0].data.push(data ? Number(data.temp ?? 0) : null);
+      chart.data.datasets[1].data.push(data ? Number(data.hum ?? 0) : null);
+      chart.data.datasets[2].data.push(data ? Number(data.soil_percent ?? 0) : null);
+      chart.data.datasets[3].data.push(data ? Number(data.rain_percent ?? 0) : null);
+
+      // Lux thường lớn hơn các thông số %, nên chia 10 để nhìn chung trên 1 biểu đồ.
+      chart.data.datasets[4].data.push(data ? Number(data.lux ?? 0) / 10 : null);
+
+      if (chart.data.labels.length > maxChartPoints) {
+        chart.data.labels.shift();
+        chart.data.datasets.forEach(ds => ds.data.shift());
+      }
+
+      chart.update();
+    }
+
+    function updateCharts(data) {
+      const timeLabel = new Date().toLocaleTimeString("vi-VN");
+
+      const serial1 = getSerial(data.node1);
+      const serial2 = getSerial(data.node2);
+
+      if (serial1 !== null && serial1 !== lastSerial1) {
+        pushChartData(node1Chart, timeLabel, data.node1);
+        lastSerial1 = serial1;
+      }
+
+      if (serial2 !== null && serial2 !== lastSerial2) {
+        pushChartData(node2Chart, timeLabel, data.node2);
+        lastSerial2 = serial2;
+      }
+    }
+
+    function nodeHTML(data) {
+      if (!data) return "Đang chờ dữ liệu...";
+
+      return `
+        <div class="row">Nhiệt độ: <b>${data.temp ?? "--"}</b> °C</div>
+        <div class="row">Độ ẩm không khí: <b>${data.hum ?? "--"}</b> %</div>
+        <div class="row">Độ ẩm đất: <b>${data.soil_percent ?? "--"}</b> %</div>
+        <div class="row">Cảm biến mưa: <b>${data.rain_percent ?? "--"}</b> %</div>
+        <div class="row">Ánh sáng: <b>${data.lux ?? "--"}</b> lux</div>
+        <div class="row">Serial bản tin: <b>${data.msg_serial ?? data.serial ?? "--"}</b></div>
+        <div class="row muted">Thời gian: ${data.time ?? "--"}</div>
+      `;
+    }
+
+    function updateControlUI(control) {
+      currentFan = Number(control.fan || 0);
+      currentLight = Number(control.light || 0);
+      currentMode = control.mode || "auto";
+
+      document.getElementById("fanStatus").innerText = currentFan ? "ON" : "OFF";
+      document.getElementById("lightStatus").innerText = currentLight ? "ON" : "OFF";
+      document.getElementById("modeStatus").innerText = currentMode.toUpperCase();
+      document.getElementById("time").innerText = control.time || "--";
+
+      const fanBtn = document.getElementById("fanBtn");
+      const lightBtn = document.getElementById("lightBtn");
+      const modeBtn = document.getElementById("modeBtn");
+
+      fanBtn.innerText = currentFan ? "Tắt quạt" : "Bật quạt";
+      lightBtn.innerText = currentLight ? "Tắt đèn" : "Bật đèn";
+      modeBtn.innerText = currentMode === "auto" ? "Chuyển Manual" : "Chuyển Auto";
+
+      fanBtn.className = currentFan ? "off" : "";
+      lightBtn.className = currentLight ? "off" : "";
+      modeBtn.className = "auto";
+    }
+
+    function updateUI(data) {
+      document.getElementById("node1").innerHTML = nodeHTML(data.node1);
+      document.getElementById("node2").innerHTML = nodeHTML(data.node2);
+      updateControlUI(data.control || {});
+    }
+
+    async function loadLatest() {
+      const res = await fetch("/api/latest");
+      const data = await res.json();
+      updateUI(data);
+      updateCharts(data);
+    }
+
+    async function sendControl(fan, light, mode) {
+      currentFan = Number(fan);
+      currentLight = Number(light);
+      currentMode = mode;
+
+      updateControlUI({
+        fan: currentFan,
+        light: currentLight,
+        mode: currentMode,
+        time: "Đang chờ Node 0 phản hồi..."
+      });
+
+      await fetch("/api/control", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fan, light, mode })
+      });
+    }
+
+    async function toggleFan() {
+      const newFan = currentFan ? 0 : 1;
+      await sendControl(newFan, currentLight, "manual");
+    }
+
+    async function toggleLight() {
+      const newLight = currentLight ? 0 : 1;
+      await sendControl(currentFan, newLight, "manual");
+    }
+
+    async function toggleMode() {
+      if (currentMode === "auto") {
+        await sendControl(currentFan, currentLight, "manual");
+      } else {
+        await sendControl(currentFan, currentLight, "auto");
+      }
+    }
+
+    setInterval(loadLatest, 500);
+    loadLatest();
+  </script>
+</body>
+</html>
